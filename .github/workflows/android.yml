@@ -14,9 +14,47 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
-      - run: gradle :app:assembleDebug --no-daemon
+      - name: Ordenar archivos
+        run: |
+          P=proyecto
+          M=$P/app/src/main
+          mkdir -p $M/java/com/dinoscan/app $M/assets $M/res/drawable
+          copiar() {
+            f=$(find . -name "$1" -not -path "./$P/*" -print -quit)
+            if [ -z "$f" ]; then echo "::error::FALTA EL ARCHIVO $1"; exit 1; fi
+            cp "$f" "$2/$1"
+          }
+          copiar MainActivity.java $M/java/com/dinoscan/app
+          copiar AndroidManifest.xml $M
+          copiar index.html $M/assets
+          copiar icon.xml $M/res/drawable
+          if ! grep -q AndroidSaver $M/assets/index.html; then echo "::error::EL index.html NO ES EL DEL ZIP DEL APK"; exit 1; fi
+          cat > $P/settings.gradle <<'FIN'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+          rootProject.name = 'DinoScan'
+          include ':app'
+          FIN
+          cat > $P/build.gradle <<'FIN'
+          plugins { id 'com.android.application' version '8.5.2' apply false }
+          FIN
+          cat > $P/app/build.gradle <<'FIN'
+          plugins { id 'com.android.application' }
+          android {
+              namespace 'com.dinoscan.app'
+              compileSdk 34
+              defaultConfig {
+                  applicationId 'com.dinoscan.app'
+                  minSdk 29
+                  targetSdk 34
+                  versionCode 1
+                  versionName '1.1'
+              }
+          }
+          FIN
+      - run: gradle -p proyecto :app:assembleDebug --no-daemon
       - uses: actions/upload-artifact@v4
         with:
           name: DinoScan-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: proyecto/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
