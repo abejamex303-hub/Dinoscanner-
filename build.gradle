@@ -1,0 +1,12 @@
+plugins { id 'com.android.application' }
+android {
+    namespace 'com.dinoscan.app'
+    compileSdk 34
+    defaultConfig {
+        applicationId 'com.dinoscan.app'
+        minSdk 29
+        targetSdk 34
+        versionCode 1
+        versionName '1.1'
+    }
+}
