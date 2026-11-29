@@ -27,7 +27,7 @@ jobs:
           copiar MainActivity.java $M/java/com/dinoscan/app
           copiar AndroidManifest.xml $M
           copiar index.html $M/assets
-          copiar icon.xml $M/res/drawable
+          copiar icon.png $M/res/drawable
           if ! grep -q AndroidSaver $M/assets/index.html; then echo "::error::EL index.html NO ES EL DEL ZIP DEL APK"; exit 1; fi
           cat > $P/settings.gradle <<'FIN'
           pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
