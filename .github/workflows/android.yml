@@ -7,6 +7,26 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Descomprimir el ZIP si subieron el ZIP completo
+        run: |
+          for Z in $(find . -maxdepth 3 -iname '*.zip' -not -path './.git/*'); do
+            echo "Descomprimiendo $Z"
+            unzip -q -o "$Z" -d dinoscan-zip || true
+          done
+      - name: Buscar la carpeta de DinoScan
+        id: p
+        run: |
+          D=""
+          for S in $(find . -name settings.gradle -not -path './.git/*'); do
+            C=$(dirname "$S")
+            if [ -f "$C/app/src/main/java/com/dinoscan/app/MainActivity.java" ]; then D="$C"; break; fi
+          done
+          if [ -z "$D" ]; then
+            echo "::error::No encuentro MainActivity.java. Subi el ZIP de DinoScan al repositorio."
+            exit 1
+          fi
+          echo "Proyecto encontrado en: $D"
+          echo "dir=$D" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -14,47 +34,10 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
-      - name: Ordenar archivos
-        run: |
-          P=proyecto
-          M=$P/app/src/main
-          mkdir -p $M/java/com/dinoscan/app $M/assets $M/res/drawable
-          copiar() {
-            f=$(find . -name "$1" -not -path "./$P/*" -print -quit)
-            if [ -z "$f" ]; then echo "::error::FALTA EL ARCHIVO $1"; exit 1; fi
-            cp "$f" "$2/$1"
-          }
-          copiar MainActivity.java $M/java/com/dinoscan/app
-          copiar AndroidManifest.xml $M
-          copiar index.html $M/assets
-          copiar icon.png $M/res/drawable
-          if ! grep -q AndroidSaver $M/assets/index.html; then echo "::error::EL index.html NO ES EL DEL ZIP DEL APK"; exit 1; fi
-          cat > $P/settings.gradle <<'FIN'
-          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
-          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
-          rootProject.name = 'DinoScan'
-          include ':app'
-          FIN
-          cat > $P/build.gradle <<'FIN'
-          plugins { id 'com.android.application' version '8.5.2' apply false }
-          FIN
-          cat > $P/app/build.gradle <<'FIN'
-          plugins { id 'com.android.application' }
-          android {
-              namespace 'com.dinoscan.app'
-              compileSdk 34
-              defaultConfig {
-                  applicationId 'com.dinoscan.app'
-                  minSdk 29
-                  targetSdk 34
-                  versionCode 1
-                  versionName '1.1'
-              }
-          }
-          FIN
-      - run: gradle -p proyecto :app:assembleDebug --no-daemon
+      - run: gradle :app:assembleDebug --no-daemon
+        working-directory: ${{ steps.p.outputs.dir }}
       - uses: actions/upload-artifact@v4
         with:
           name: DinoScan-APK
-          path: proyecto/app/build/outputs/apk/debug/app-debug.apk
+          path: ${{ steps.p.outputs.dir }}/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
