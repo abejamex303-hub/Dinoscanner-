@@ -1,42 +1,82 @@
-name: Crear APK
+
+name: Crear APK DinoScan
+
 on:
   push:
   workflow_dispatch:
+
 jobs:
   apk:
     runs-on: ubuntu-latest
+
     steps:
-      - uses: actions/checkout@v4
-      - name: Descomprimir el ZIP si subieron el ZIP completo
+      - name: Descargar repositorio
+        uses: actions/checkout@v4
+
+      - name: Preparar archivos ZIP
         run: |
-          for Z in $(find . -maxdepth 3 -iname '*.zip' -not -path './.git/*'); do
-            echo "Descomprimiendo $Z"
-            unzip -q -o "$Z" -d dinoscan-zip || true
-          done
-      - name: Buscar la carpeta de DinoScan
+          mkdir -p dinoscan-zip
+
+          while IFS= read -r -d '' Z; do
+            echo "Descomprimiendo: $Z"
+            unzip -q -o "$Z" -d dinoscan-zip
+          done < <(find . -maxdepth 4 -type f -iname '*.zip' -not -path './.git/*' -print0)
+
+      - name: Detectar proyecto Android
         id: p
+        shell: bash
         run: |
           D=""
-          for S in $(find . -name settings.gradle -not -path './.git/*'); do
+
+          while IFS= read -r -d '' S; do
             C=$(dirname "$S")
-            if [ -f "$C/app/src/main/java/com/dinoscan/app/MainActivity.java" ]; then D="$C"; break; fi
-          done
+
+            if [ -f "$C/app/build.gradle" ] || [ -f "$C/app/build.gradle.kts" ]; then
+
+              if [ -d "$C/app/src/main" ]; then
+                M=$(find "$C/app/src/main" -type f \( \
+                  -name "MainActivity.java" -o \
+                  -name "MainActivity.kt" \
+                \) -print -quit)
+
+                if [ -n "$M" ]; then
+                  D="$C"
+                  echo "Actividad encontrada: $M"
+                  break
+                fi
+              fi
+            fi
+          done < <(find . -type f \( -name "settings.gradle" -o -name "settings.gradle.kts" \) -not -path './.git/*' -print0)
+
           if [ -z "$D" ]; then
-            echo "::error::No encuentro MainActivity.java. Subi el ZIP de DinoScan al repositorio."
+            echo "::error::No se encontró un proyecto Android completo con MainActivity.java o MainActivity.kt."
+            echo "Comprueba que hayas subido el código fuente y no solamente el APK."
             exit 1
           fi
-          echo "Proyecto encontrado en: $D"
+
+          echo "Proyecto encontrado: $D"
           echo "dir=$D" >> "$GITHUB_OUTPUT"
-      - uses: actions/setup-java@v4
+
+      - name: Instalar Java
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
-      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Configurar Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Configurar Gradle
+        uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.7'
-      - run: gradle :app:assembleDebug --no-daemon
+          gradle-version: '8.11.1'
+
+      - name: Compilar DinoScan
+        run: gradle :app:assembleDebug --no-daemon
         working-directory: ${{ steps.p.outputs.dir }}
-      - uses: actions/upload-artifact@v4
+
+      - name: Publicar APK
+        uses: actions/upload-artifact@v4
         with:
           name: DinoScan-APK
           path: ${{ steps.p.outputs.dir }}/app/build/outputs/apk/debug/app-debug.apk
