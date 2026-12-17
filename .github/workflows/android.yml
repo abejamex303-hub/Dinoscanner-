@@ -59,14 +59,21 @@ jobs:
           fi
           # sdkmanager puede devolver código 1 después de aceptar todas las licencias
           # del SDK Preview; capturamos esa salida y verificamos la aceptación explícitamente.
+          # GitHub Actions habilita pipefail por defecto. yes termina con SIGPIPE
+          # cuando sdkmanager deja de leer; desactivamos pipefail solo en esta tubería.
+          set +e
+          set +o pipefail
           yes | "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --licenses 2>&1 | tee "$RUNNER_TEMP/sdk-licenses.log"
+          LICENSE_PIPE_STATUS=$?
+          set -o pipefail
+          set -e
           if ! grep -q "All SDK package licenses accepted" "$RUNNER_TEMP/sdk-licenses.log"; then
-            echo "::error::No se pudieron aceptar las licencias del Android SDK."
+            echo "::error::No se pudieron aceptar las licencias del Android SDK (estado de tubería: $LICENSE_PIPE_STATUS)."
             exit 1
           fi
-          # Instalar únicamente los componentes necesarios para compilar; el código
-          # de salida de sdkmanager se conserva para que el error real quede visible.
-          yes | "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --install "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+          # Las licencias ya están aceptadas: instalar sin alimentar stdin con yes,
+          # evitando el Broken pipe y conservando el código real de sdkmanager.
+          "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --install "platform-tools" "platforms;android-35" "build-tools;35.0.0"
           echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
 
       - name: Configurar Gradle
