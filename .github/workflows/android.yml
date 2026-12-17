@@ -39,6 +39,27 @@ jobs:
           echo "Proyecto encontrado: $D"
           echo "dir=$D" >> "$GITHUB_OUTPUT"
 
+      - name: Corregir referencia FileChooserParams
+        shell: bash
+        run: |
+          FILE="$(find "${{ steps.p.outputs.dir }}/app/src/main" -type f -name MainActivity.java -print -quit)"
+          if [ -z "$FILE" ]; then
+            echo "::error::No se encontró MainActivity.java para aplicar la corrección."
+            exit 1
+          fi
+          python3 - "$FILE" <<'PY'
+          import pathlib, sys
+          p = pathlib.Path(sys.argv[1])
+          s = p.read_text()
+          old = "private void launchPicker(FileChooserParams params)"
+          new = "private void launchPicker(WebChromeClient.FileChooserParams params)"
+          count = s.count(old)
+          if count != 1:
+              raise SystemExit(f"Se esperaba una coincidencia exacta de {old!r}; encontradas: {count}")
+          p.write_text(s.replace(old, new))
+          print("Corregido: WebChromeClient.FileChooserParams")
+          PY
+
       - name: Instalar Java 17
         uses: actions/setup-java@v4
         with:
