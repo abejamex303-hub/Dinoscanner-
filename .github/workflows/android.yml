@@ -60,6 +60,19 @@ jobs:
           print("Corregido: WebChromeClient.FileChooserParams")
           PY
 
+      - name: Inspeccionar base DinoScan para actualización premium
+        shell: bash
+        run: |
+          ROOT="${{ steps.p.outputs.dir }}"
+          echo "===== MAINACTIVITY ====="
+          sed -n '1,260p' "$(find "$ROOT/app/src/main" -type f -name MainActivity.java -print -quit)"
+          echo "===== APP GRADLE ====="
+          cat "$ROOT/app/build.gradle"
+          echo "===== MANIFEST ====="
+          cat "$ROOT/app/src/main/AndroidManifest.xml"
+          echo "===== HTML ====="
+          cat "$ROOT/app/src/main/assets/index.html"
+
       - name: Instalar Java 17
         uses: actions/setup-java@v4
         with:
