@@ -1,0 +1,46 @@
+plugins {
+    id 'com.android.application' version '8.7.3'
+}
+
+android {
+    namespace 'com.dinoscan.app'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'com.dinoscan.app'
+        minSdk 23
+        targetSdk 35
+        // Cada compilación de GitHub Actions sube el número, así el APK nuevo se instala sobre el anterior.
+        versionCode Integer.parseInt(System.getenv('GITHUB_RUN_NUMBER') ?: '1')
+        versionName '2.0.0'
+    }
+
+    compileOptions {
+        encoding 'UTF-8'
+    }
+
+    // Firma fija: sin ella, cada compilación en GitHub usa una firma distinta y Android
+    // no deja actualizar la app (hay que desinstalar y se pierden los documentos).
+    signingConfigs {
+        dino {
+            storeFile file('dinoscan.p12')
+            storePassword 'dinoscan'
+            keyAlias 'dinoscan'
+            keyPassword 'dinoscan'
+            storeType 'pkcs12'
+        }
+    }
+    buildTypes {
+        debug {
+            signingConfig signingConfigs.dino
+        }
+        release {
+            signingConfig signingConfigs.dino
+        }
+    }
+}
+
+dependencies {
+    implementation 'androidx.webkit:webkit:1.12.1'
+    implementation 'androidx.core:core:1.13.1'
+}
