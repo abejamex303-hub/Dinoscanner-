@@ -1,1 +1,14 @@
-plugins { id 'com.android.application' version '8.5.2' apply false }
+plugins { id 'com.android.application' }
+
+android {
+    namespace 'com.dinoscan.app'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'com.dinoscan.app'
+        minSdk 23
+        targetSdk 35
+        versionCode 1
+        versionName '1.0.0'
+    }
+}
