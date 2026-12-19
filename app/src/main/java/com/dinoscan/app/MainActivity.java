@@ -13,6 +13,10 @@ import android.os.Bundle;
 import android.os.Environment;
 import android.provider.MediaStore;
 import android.util.Base64;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.pdf.PdfRenderer;
+import android.os.ParcelFileDescriptor;
 import android.view.WindowInsets;
 import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
@@ -31,7 +35,12 @@ import androidx.webkit.WebViewAssetLoader;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
 import java.io.OutputStream;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
 
 public class MainActivity extends Activity {
     private static final String APP_HOST = "appassets.androidplatform.net";
@@ -45,6 +54,7 @@ public class MainActivity extends Activity {
     private Uri cameraOutput;
     private PermissionRequest pendingWebPermission;
     private WebChromeClient.FileChooserParams pendingCaptureParams;
+    private boolean pendingPdfImport;
     private byte[] pendingBytes;
     private String pendingName;
     private String pendingType;
@@ -143,6 +153,7 @@ public class MainActivity extends Activity {
     private void launchPickerNow(WebChromeClient.FileChooserParams params, boolean capture) {
         cameraOutput = null;
         Intent intent;
+        pendingPdfImport = false;
         if (capture) {
             try {
                 File dir = new File(getCacheDir(), "camera");
@@ -163,7 +174,17 @@ public class MainActivity extends Activity {
         } else {
             Intent picker = new Intent(Intent.ACTION_GET_CONTENT);
             picker.addCategory(Intent.CATEGORY_OPENABLE);
-            picker.setType("image/*");
+            boolean pdf = false;
+            if (params != null) {
+                    for (String accept : params.getAcceptTypes()) {
+                        if ("application/pdf".equalsIgnoreCase(accept) || accept.toLowerCase().endsWith(".pdf")) {
+                            pdf = true;
+                            break;
+                        }
+                    }
+            }
+            pendingPdfImport = pdf;
+            picker.setType(pdf ? "application/pdf" : "image/*");
             boolean multiple = params != null
                     && params.getMode() == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE;
             picker.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, multiple);
@@ -194,6 +215,17 @@ public class MainActivity extends Activity {
             }
         }
         cameraOutput = null;
+        if (pendingPdfImport && result != null && result.length > 0) {
+            Uri uri = result[0];
+            pendingPdfImport = false;
+            if (fileCallback != null) {
+                fileCallback.onReceiveValue(null);
+                fileCallback = null;
+            }
+            importPdfPages(uri);
+            return;
+        }
+        pendingPdfImport = false;
         finishFileResult(result);
     }
 
@@ -202,6 +234,69 @@ public class MainActivity extends Activity {
             fileCallback.onReceiveValue(uris);
             fileCallback = null;
         }
+    }
+
+    private void importPdfPages(Uri uri) {
+        new Thread(() -> {
+            File temp = null;
+            try (InputStream input = getContentResolver().openInputStream(uri)) {
+                if (input == null) throw new IOException("No se pudo abrir el PDF");
+                temp = new File(getCacheDir(), "dinoscan-import-" + System.currentTimeMillis() + ".pdf");
+                try (FileOutputStream output = new FileOutputStream(temp)) {
+                    byte[] buffer = new byte[8192];
+                    int read;
+                    while ((read = input.read(buffer)) != -1) output.write(buffer, 0, read);
+                }
+                try (ParcelFileDescriptor descriptor = ParcelFileDescriptor.open(temp, ParcelFileDescriptor.MODE_READ_ONLY);
+                     PdfRenderer renderer = new PdfRenderer(descriptor)) {
+                    JSONObject response = new JSONObject();
+                    response.put("name", pdfDisplayName(uri));
+                    JSONArray pages = new JSONArray();
+                    int count = Math.min(renderer.getPageCount(), 40);
+                    for (int i = 0; i < count; i++) {
+                        try (PdfRenderer.Page page = renderer.openPage(i)) {
+                            float scale = Math.min(1f, 1600f / Math.max(page.getWidth(), page.getHeight()));
+                            int width = Math.max(1, Math.round(page.getWidth() * scale));
+                            int height = Math.max(1, Math.round(page.getHeight() * scale));
+                            Bitmap bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+                            Canvas canvas = new Canvas(bitmap);
+                            canvas.drawColor(0xFFFFFFFF);
+                            page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
+                            ByteArrayOutputStream jpeg = new ByteArrayOutputStream();
+                            bitmap.compress(Bitmap.CompressFormat.JPEG, 88, jpeg);
+                            bitmap.recycle();
+                            JSONObject item = new JSONObject();
+                            item.put("data", "data:image/jpeg;base64," + Base64.encodeToString(jpeg.toByteArray(), Base64.NO_WRAP));
+                            item.put("w", width);
+                            item.put("h", height);
+                            pages.put(item);
+                        }
+                    }
+                    response.put("pages", pages);
+                    if (renderer.getPageCount() > count) response.put("truncated", true);
+                    final String json = response.toString();
+                    runOnUiThread(() -> webView.evaluateJavascript("window.__dinoPdfImported(" + json + ")",
+                        value -> { }));
+                }
+            } catch (Exception e) {
+                runOnUiThread(() -> webView.evaluateJavascript(
+                    "window.__dinoPdfImported({error:" + JSONObject.quote("No se pudo abrir el PDF.") + "})",
+                    value -> { }));
+            } finally {
+                if (temp != null) temp.delete();
+            }
+        }).start();
+    }
+
+    private String pdfDisplayName(Uri uri) {
+        String name = null;
+        try (android.database.Cursor cursor = getContentResolver().query(
+                uri, new String[]{android.provider.OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+            if (cursor != null && cursor.moveToFirst()) name = cursor.getString(0);
+        } catch (Exception ignored) {}
+        if (name == null || name.trim().isEmpty()) name = "Documento PDF";
+        name = name.replaceAll("\\.[pP][dD][fF]$", "").trim();
+        return name.isEmpty() ? "Documento PDF" : name;
     }
 
     @Override

@@ -76,6 +76,12 @@ select{width:100%;min-height:46px;padding:10px 12px;border-radius:14px;border:1p
 #viewer{position:fixed;inset:0;z-index:40;display:flex;align-items:center;justify-content:center;padding:12px;background:#000e}
 #viewer img{max-width:100%;max-height:100%;object-fit:contain;border-radius:6px;background:#fff}
 #vclose{position:absolute;top:10px;right:10px;min-height:42px;min-width:42px;border-radius:50%}
+#editorStage{position:relative;width:fit-content;max-width:100%;margin:14px auto;border:1px solid #415b49;border-radius:16px;background:#111d17;box-shadow:var(--shadow);touch-action:none}
+#editCanvas{display:block;max-width:100%;max-height:62vh;border-radius:15px;touch-action:none}
+.editorTools{display:grid;gap:9px;margin:12px 0}
+.editorTools .row{margin:0}
+#sigName{min-width:0}
+#sigSize{width:100%;accent-color:var(--accent2)}
 @media(min-width:520px){main{padding-top:32px}.row{gap:11px}.item{padding:14px}}
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{scroll-behavior:auto!important;animation:none!important;transition:none!important}}
 </style>
@@ -90,6 +96,7 @@ select{width:100%;min-height:46px;padding:10px 12px;border-radius:14px;border:1p
 <section id="home">
 <div class="row"><button class="pri" data-cam>📷 Cámara DinoScan</button>
 <label class="btn file">Elegir de galería<input id="gal" type="file" accept="image/*" multiple></label></div>
+<div class="row"><label class="btn file">Abrir PDF<input id="pdfGal" type="file" accept="application/pdf"></label></div>
 <div class="row"><button id="dniBtn">🪪 DNI: frente y dorso en una hoja</button></div>
 <input id="search" type="search" placeholder="Buscar documento" aria-label="Buscar documento">
 <div id="docs" class="list"></div>
@@ -133,6 +140,19 @@ select{width:100%;min-height:46px;padding:10px 12px;border-radius:14px;border:1p
 <div class="row"><button id="pdf">Descargar PDF</button><button id="jpg">Descargar JPG (todas)</button></div>
 <div class="row"><button id="del">Borrar documento</button></div>
 </section>
+
+<section id="editor" hidden>
+<div class="row"><button id="editorBack">← Volver al documento</button></div>
+<h2 id="editorTitle">Editar página</h2>
+<p>Mové y cambiá el tamaño de las firmas. Tocá una firma para seleccionarla.</p>
+<div id="editorStage"><canvas id="editCanvas"></canvas></div>
+<div class="editorTools">
+ <div class="row"><input id="textNote" type="text" maxlength="80" placeholder="Texto para agregar"><button id="addText" class="pri">Agregar texto</button></div>
+ <div class="row"><label class="btn file">Escanear / elegir firma<input id="sigFile" type="file" accept="image/*"></label><select id="sigPick" aria-label="Firma guardada"></select></div>
+ <div class="row"><button id="addSig" class="pri">Agregar firma</button><button id="deleteAnnotation">Eliminar seleccionado</button></div>
+ <label for="sigSize">Tamaño</label><input id="sigSize" type="range" min="80" max="500" step="10" value="220">
+</div>
+</section>
 </main>
 <div id="msg" role="status" hidden></div>
 <div id="viewer" hidden><img id="vimg" alt="Vista de la página"><button id="vclose" aria-label="Cerrar">✕</button></div>
@@ -140,16 +160,18 @@ select{width:100%;min-height:46px;padding:10px 12px;border-radius:14px;border:1p
 (()=>{
 const $=id=>document.getElementById(id);
 let docs=[],cur=null,queue=[],pts=[],cropped=null,filt='magic',idb=null,timer,busy=false,dni=null,pendingName=null,fromCam=false;
+let signatures=[],editingPage=null,editorAnnotations=[],selectedAnnotation=-1,editorPointer=null;
 const src=$('src');
 function say(t,ms=3500){const m=$('msg');m.textContent=t;m.hidden=false;clearTimeout(timer);timer=setTimeout(()=>m.hidden=true,ms)}
-function show(v){for(const s of['home','camera','crop','filter','doc'])$(s).hidden=s!==v;if(v!=='camera')stopCam();scrollTo(0,0)}
+function show(v){for(const s of['home','camera','crop','filter','doc','editor'])$(s).hidden=s!==v;if(v!=='camera')stopCam();scrollTo(0,0)}
 const canvas=(w,h)=>{const c=document.createElement('canvas');c.width=w;c.height=h;return c};
 /* almacenamiento: 'd' guarda los documentos (con miniaturas) y 'p' guarda la foto completa de cada página */
 const uid=()=>Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,9);
-function openDB(){return new Promise(r=>{try{const q=indexedDB.open('dinoscan',2);
+function openDB(){return new Promise(r=>{try{const q=indexedDB.open('dinoscan',3);
  q.onupgradeneeded=e=>{const db=q.result,t=q.transaction;
   if(!db.objectStoreNames.contains('d'))db.createObjectStore('d',{keyPath:'id'});
   if(!db.objectStoreNames.contains('p'))db.createObjectStore('p',{keyPath:'id'});
+  if(!db.objectStoreNames.contains('s'))db.createObjectStore('s',{keyPath:'id'});
   if(e.oldVersion===1){const ds=t.objectStore('d'),ps=t.objectStore('p');ds.openCursor().onsuccess=ev=>{const c=ev.target.result;if(!c)return;const d=c.value;let ch=false;for(const p of d.pages||[])if(p.data){p.id=p.id||uid();ps.put({id:p.id,data:p.data});delete p.data;ch=true}if(ch)c.update(d);c.continue()}}};
  q.onsuccess=()=>r(q.result);q.onerror=()=>r(null)}catch(e){r(null)}})}
 function tx(names,fn,mode){return new Promise((ok,no)=>{const t=idb.transaction(names,mode||'readwrite'),st={};for(const n of names)st[n]=t.objectStore(n);const q=fn(st);t.oncomplete=()=>ok(q&&q.result);t.onerror=t.onabort=()=>no(t.error)})}
@@ -173,7 +195,7 @@ function renderDoc(){
  cur.pages.forEach((p,n)=>{const r=el('div','','item'),i=el('img');i.src=p.thumb;i.alt='Ver la página '+(n+1);i.onclick=()=>openViewer(p);
   const t=el('div','','t'),a=el('div','','acts');t.append(el('strong','Página '+(n+1)),a);
   const mv=k=>{const q=cur.pages;[q[n],q[n+k]]=[q[n+k],q[n]];save(cur);renderDoc()};
-  a.append(btn('↑','Subir página',()=>mv(-1),!n),btn('↓','Bajar página',()=>mv(1),n==cur.pages.length-1),btn('⟳','Girar página '+(n+1),()=>rotatePage(n)),
+  a.append(btn('Editar','Editar página '+(n+1),()=>openEditor(n)),btn('↑','Subir página',()=>mv(-1),!n),btn('↓','Bajar página',()=>mv(1),n==cur.pages.length-1),btn('⟳','Girar página '+(n+1),()=>rotatePage(n)),
    btn('✕','Borrar página '+(n+1),e=>confirmTap(e.target,'¿Borrar?',async()=>{const[gone]=cur.pages.splice(n,1);if(!cur.pages.length)return removeDoc(gone);await save(cur);await dropPages([gone.id]);renderDoc()})));
   r.append(i,t);box.append(r)});
 }
@@ -182,11 +204,130 @@ const loadImg=u=>new Promise((ok,no)=>{const i=new Image();i.onload=()=>ok(i);i.
 async function rotatePage(n){
  const p=cur.pages[n];say('Girando…',1500);
  try{const im=await loadImg(await pageData(p)),c=canvas(im.height,im.width),x=c.getContext('2d');x.translate(c.width,0);x.rotate(Math.PI/2);x.drawImage(im,0,0);
-  p.data=c.toDataURL('image/jpeg',.92);p.w=c.width;p.h=c.height;p.thumb=thumbOf(c);await save(cur);renderDoc()}catch(e){say('No se pudo girar la página.')}}
+  p.data=c.toDataURL('image/jpeg',.92);p.w=c.width;p.h=c.height;p.thumb=thumbOf(c);p.annotations=[];await save(cur);renderDoc()}catch(e){say('No se pudo girar la página.')}}
 async function openViewer(p){const d=await pageData(p);if(!d)return say('No se pudo abrir la página.');$('vimg').src=d;$('viewer').hidden=false}
 $('viewer').onclick=()=>{$('viewer').hidden=true;$('vimg').removeAttribute('src')};
 function confirmTap(b,text,fn){if(b.dataset.c){fn();return}const old=b.textContent;b.dataset.c=1;b.textContent=text;setTimeout(()=>{delete b.dataset.c;b.textContent=old},3000)}
 async function removeDoc(extra){const id=cur.id,ids=cur.pages.map(p=>p.id).concat(extra?[extra.id]:[]);docs=docs.filter(d=>d.id!==id);if(idb)try{await tx(['d','p'],s=>{s.d.delete(id);for(const i of ids)s.p.delete(i)})}catch(e){noStore()}goHome()}
+
+window.__dinoPdfImported=async payload=>{
+ if(payload&&payload.error)return say(payload.error,5000);
+ if(!payload||!payload.pages||!payload.pages.length)return say('El PDF no contenía páginas.',5000);
+ say('Importando PDF…',20000);
+ try{
+  cur={id:uid(),name:payload.name||'Documento PDF',date:Date.now(),pages:[]};docs.push(cur);
+  for(const item of payload.pages){
+   const im=await loadImg(item.data),p={id:uid(),data:item.data,w:item.w,h:item.h,thumb:null,annotations:[]};
+   p.thumb=thumbOf(im);cur.pages.push(p);
+  }
+  await save(cur);renderDoc();show('doc');
+  say(payload.truncated?'PDF importado: se incluyeron las primeras 40 páginas.':'PDF importado correctamente.',5000);
+ }catch(e){
+  say('No se pudo importar el PDF.',5000);
+ }
+};
+
+/* editor visual de páginas: texto y firmas escaneadas */
+function refreshSignaturePicker(){
+ const s=$('sigPick');s.textContent='';
+ if(!signatures.length){s.append(new Option('Todavía no hay firmas guardadas',''))}
+ else for(const sig of signatures)s.append(new Option(sig.name,sig.id));
+}
+async function openEditor(n){
+ editingPage=n;selectedAnnotation=-1;
+ const p=cur.pages[n];editorAnnotations=(p.annotations||[]).map(a=>({...a}));
+ $('editorTitle').textContent='Editar página '+(n+1);
+ const d=await pageData(p);if(!d)return say('No se pudo abrir la página.');
+ const im=await loadImg(d),c=$('editCanvas');c.width=p.w;c.height=p.h;c.getContext('2d').drawImage(im,0,0,c.width,c.height);
+ refreshSignaturePicker();drawEditor();show('editor');
+}
+function drawEditor(){
+ const c=$('editCanvas'),p=cur.pages[editingPage];if(!p)return;
+ pageData(p).then(d=>{if(!d)return;loadImg(d).then(im=>{
+  c.width=p.w;c.height=p.h;const x=c.getContext('2d');x.drawImage(im,0,0,c.width,c.height);
+  editorAnnotations.forEach((a,i)=>{
+   if(a.type==='signature'){
+    const sig=signatures.find(v=>v.id===a.signatureId);if(!sig)return;
+    loadImg(sig.data).then(si=>{
+     x.drawImage(si,a.x*c.width,a.y*c.height,a.w*c.width,a.h*c.height);
+     if(i===selectedAnnotation){x.strokeStyle='#e5b45c';x.lineWidth=Math.max(2,c.width/500);x.setLineDash([10,7]);x.strokeRect(a.x*c.width,a.y*c.height,a.w*c.width,a.h*c.height);x.setLineDash([])}
+    });
+   }else{
+    x.fillStyle=a.color||'#111111';x.font='600 '+(a.size||Math.max(20,c.width*.035))+'px sans-serif';x.textBaseline='top';x.fillText(a.text,a.x*c.width,a.y*c.height);
+    if(i===selectedAnnotation){const tw=x.measureText(a.text).width;x.strokeStyle='#e5b45c';x.lineWidth=Math.max(2,c.width/500);x.setLineDash([10,7]);x.strokeRect(a.x*c.width,a.y*c.height,tw,(a.size||c.width*.035)*1.25);x.setLineDash([])}
+   }
+  });
+ })});
+}
+function annotationHit(a,cx,cy){
+ const c=$('editCanvas');
+ if(a.type==='signature')return cx>=a.x*c.width&&cx<= (a.x+a.w)*c.width&&cy>=a.y*c.height&&cy<= (a.y+a.h)*c.height;
+ const x=c.getContext('2d'),size=a.size||c.width*.035;x.font='600 '+size+'px sans-serif';const tw=x.measureText(a.text).width;
+ return cx>=a.x*c.width&&cx<=a.x*c.width+tw&&cy>=a.y*c.height&&cy<=a.y*c.height+size*1.25;
+}
+$('editCanvas').onpointerdown=e=>{
+ const c=$('editCanvas'),r=c.getBoundingClientRect(),cx=(e.clientX-r.left)*c.width/r.width,cy=(e.clientY-r.top)*c.height/r.height;
+ selectedAnnotation=-1;
+ for(let i=editorAnnotations.length-1;i>=0;i--)if(annotationHit(editorAnnotations[i],cx,cy)){selectedAnnotation=i;break}
+ if(selectedAnnotation>=0){
+  const a=editorAnnotations[selectedAnnotation];editorPointer={cx,cy,x:a.x,y:a.y};
+  if(a.type==='signature')$('sigSize').value=String(Math.round(a.w*c.width));
+  c.setPointerCapture(e.pointerId);
+ }
+ drawEditor();
+};
+$('editCanvas').onpointermove=e=>{
+ if(!editorPointer||selectedAnnotation<0)return;
+ const c=$('editCanvas'),r=c.getBoundingClientRect(),cx=(e.clientX-r.left)*c.width/r.width,cy=(e.clientY-r.top)*c.height/r.height;
+ const a=editorAnnotations[selectedAnnotation],p=cur.pages[editingPage];
+ a.x=Math.max(0,Math.min(1-(a.w||0),editorPointer.x+(cx-editorPointer.cx)/p.w));
+ a.y=Math.max(0,Math.min(1-(a.h||0),editorPointer.y+(cy-editorPointer.cy)/p.h));
+ drawEditor();
+};
+$('editCanvas').onpointerup=$('editCanvas').onpointercancel=()=>{editorPointer=null};
+$('addText').onclick=()=>{
+ const text=$('textNote').value.trim();if(!text)return say('Escribí el texto que querés agregar.');
+ const c=$('editCanvas');  editorAnnotations.push({type:'text',text,x:.05,y:.05,size:Math.max(24,c.width*.035),h:.05,color:'#111111'});
+ selectedAnnotation=editorAnnotations.length-1;$('textNote').value='';drawEditor();
+};
+$('deleteAnnotation').onclick=()=>{
+ if(selectedAnnotation<0)return say('Primero tocá una firma o texto en la página.');
+ editorAnnotations.splice(selectedAnnotation,1);selectedAnnotation=-1;drawEditor();
+};
+$('sigSize').oninput=()=>{
+ if(selectedAnnotation<0||editorAnnotations[selectedAnnotation].type!=='signature')return;
+ const a=editorAnnotations[selectedAnnotation],c=$('editCanvas'),w=+$('sigSize').value;
+ const ratio=(a.h||.05)/(a.w||.05);a.w=w/c.width;a.h=Math.max(.02,a.w*ratio);drawEditor();
+};
+$('addSig').onclick=()=>{
+ const id=$('sigPick').value;if(!id)return say('Primero escaneá una firma o elegí una guardada.');
+ const sig=signatures.find(v=>v.id===id);if(!sig)return;
+ const c=$('editCanvas'),w=Math.min(+$('sigSize').value,c.width*.7)/c.width,h=(sig.h/sig.w)*w;
+ editorAnnotations.push({type:'signature',signatureId:id,x:.05,y:.05,w,h});
+ selectedAnnotation=editorAnnotations.length-1;drawEditor();
+};
+$('sigFile').onchange=async e=>{
+ const file=e.target.files[0];e.target.value='';if(!file)return;
+ say('Procesando firma…',15000);
+ try{
+  const url=URL.createObjectURL(file),im=await loadImg(url);URL.revokeObjectURL(url);
+  const k=Math.min(1,900/Math.max(im.width,im.height)),c=canvas(Math.max(1,Math.round(im.width*k)),Math.max(1,Math.round(im.height*k))),x=c.getContext('2d');
+  x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(im,0,0,c.width,c.height);
+  const d=x.getImageData(0,0,c.width,c.height),q=d.data;let minX=c.width,minY=c.height,maxX=-1,maxY=-1;
+  for(let y=0;y<c.height;y++)for(let xx=0;xx<c.width;xx++){const i=(y*c.width+xx)*4,v=(q[i]+q[i+1]+q[i+2])/3;if(v<210){minX=Math.min(minX,xx);minY=Math.min(minY,y);maxX=Math.max(maxX,xx);maxY=Math.max(maxY,y)}}
+  if(maxX<0)throw new Error('firma vacía');
+  const pad=12,minCX=Math.max(0,minX-pad),minCY=Math.max(0,minY-pad),cw=Math.min(c.width-minCX,maxX-minX+1+pad*2),ch=Math.min(c.height-minCY,maxY-minY+1+pad*2);
+  const out=canvas(cw,ch),ox=out.getContext('2d'),cut=x.getImageData(minCX,minCY,cw,ch),cd=cut.data;
+  for(let i=0;i<cd.length;i+=4){const v=(cd[i]+cd[i+1]+cd[i+2])/3,a=Math.max(0,Math.min(255,(245-v)*8));cd[i]=cd[i+1]=cd[i+2]=40;cd[i+3]=v<245?a:0}
+  ox.putImageData(cut,0,0);
+  const sig={id:uid(),name:'Firma '+(signatures.length+1),data:out.toDataURL('image/png'),w:cw,h:ch};
+  signatures.push(sig);if(idb)await tx(['s'],s=>s.s.put(sig));refreshSignaturePicker();$('sigPick').value=sig.id;$('msg').hidden=true;say('Firma escaneada y guardada.');
+ }catch(e){say('No se pudo procesar la firma. Usá una imagen con fondo claro y contraste.')}
+};
+$('editorBack').onclick=async()=>{
+ if(editingPage!==null){cur.pages[editingPage].annotations=editorAnnotations.map(a=>({...a}));await save(cur);editingPage=null}
+ renderDoc();show('doc');
+};
 /* cámara en vivo; si no está permitida, se usa la del celular */
 let stream=null,turn=0,track=null,torchOn=false;
 function stopCam(){turn++;if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;track=null;torchOn=false;$('torch').hidden=true;$('torch').setAttribute('aria-pressed','false');$('video').srcObject=null}
@@ -549,7 +690,20 @@ async function give(filename,data,quiet){
  if(window.AndroidSaver){const url=await new Promise(r=>{const f=new FileReader();f.onload=()=>r(f.result);f.readAsDataURL(data)});const ok=window.AndroidSaver.save(filename,data.type,url.split(',')[1]);if(!quiet)say(ok?'Guardado en Descargas, carpeta DinoScan.':'No se pudo guardar el archivo.',5000);return ok}
  const a=el('a');a.href=URL.createObjectURL(data);a.download=filename;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),4000);return true}
 const fname=()=>(cur.name.replace(/[\\/:*?"<>|]+/g,'-').trim()||'documento');
-async function buildPDF(){const pg=await Promise.all(cur.pages.map(async p=>({...p,data:await pageData(p)})));if(pg.some(p=>!p.data))throw new Error('sin datos');return makePDF(pg,psize.value)}
+async function composePage(p){
+ const d=await pageData(p);if(!d)return null;
+ const im=await loadImg(d),c=canvas(p.w,p.h),x=c.getContext('2d');
+ x.drawImage(im,0,0,p.w,p.h);x.textBaseline='top';
+ for(const a of p.annotations||[]){
+  if(a.type==='text'){
+   x.fillStyle=a.color||'#111111';x.font='600 '+(a.size||Math.max(24,p.w*.035))+'px sans-serif';x.fillText(a.text,a.x*p.w,a.y*p.h);
+  }else if(a.type==='signature'){
+   const sig=signatures.find(v=>v.id===a.signatureId);if(sig){const si=await loadImg(sig.data);x.drawImage(si,a.x*p.w,a.y*p.h,a.w*p.w,a.h*p.h)}
+  }
+ }
+ return { ...p, data:c.toDataURL('image/jpeg',.92) };
+}
+async function buildPDF(){const pg=await Promise.all(cur.pages.map(composePage));if(pg.some(p=>!p))throw new Error('sin datos');return makePDF(pg,psize.value)}
 async function share(filename,data){
  if(window.AndroidSaver&&window.AndroidSaver.share){const url=await new Promise(r=>{const f=new FileReader();f.onload=()=>r(f.result);f.readAsDataURL(data)});const ok=window.AndroidSaver.share(filename,data.type,url.split(',')[1]);if(!ok)say('No se pudo compartir el archivo.',5000);return ok}
  try{const f=new File([data],filename,{type:data.type});if(navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f],title:filename});return true}}catch(e){if(e.name==='AbortError')return false}
@@ -557,16 +711,25 @@ async function share(filename,data){
 }
 $('pdf').onclick=async()=>{say('Armando el PDF…',20000);try{const b=await buildPDF();$('msg').hidden=true;await give(fname()+'.pdf',b)}catch(e){say('No se pudo armar el PDF.')}};
 $('sharePdf').onclick=async()=>{say('Armando el PDF…',20000);try{const b=await buildPDF();$('msg').hidden=true;await share(fname()+'.pdf',b)}catch(e){say('No se pudo armar el PDF.')}};
-$('jpg').onclick=async()=>{let ok=0;for(let n=0;n<cur.pages.length;n++){const d=await pageData(cur.pages[n]);if(d&&await give(fname()+'-'+(n+1)+'.jpg',new Blob([bytes(d)],{type:'image/jpeg'}),true))ok++}say(ok?(ok===1?'Imagen guardada en Descargas, carpeta DinoScan.':ok+' imágenes guardadas en Descargas, carpeta DinoScan.'):'No se pudieron guardar las imágenes.',5000)};
+$('jpg').onclick=async()=>{let ok=0;for(let n=0;n<cur.pages.length;n++){const p=await composePage(cur.pages[n]);if(p&&await give(fname()+'-'+(n+1)+'.jpg',new Blob([bytes(p.data)],{type:'image/jpeg'}),true))ok++}say(ok?(ok===1?'Imagen guardada en Descargas, carpeta DinoScan.':ok+' imágenes guardadas en Descargas, carpeta DinoScan.'):'No se pudieron guardar las imágenes.',5000)};
 /* botón Atrás de Android: lo usa MainActivity */
 window.dinoBack=()=>{
  if(!$('viewer').hidden){$('viewer').click();return'handled'}
- const v=['camera','crop','filter','doc'].find(x=>!$(x).hidden);
- if(v==='camera')$('camClose').click();else if(v==='crop')$('cancel').click();else if(v==='filter')$('back').click();else if(v==='doc')goHome();else return'home';
+ const v=['camera','crop','filter','doc','editor'].find(x=>!$(x).hidden);
+ if(v==='camera')$('camClose').click();else if(v==='crop')$('cancel').click();else if(v==='filter')$('back').click();else if(v==='doc')goHome();else if(v==='editor')$('editorBack').click();else return'home';
  return'handled'};
 try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
 renderHome();
-openDB().then(async db=>{idb=db;if(!db)return noStore();try{const saved=await tx(['d'],s=>s.d.getAll(),'readonly');docs=saved.concat(docs.filter(d=>!saved.some(s=>s.id===d.id)));if(!$('home').hidden)renderHome()}catch(e){noStore()}});
+openDB().then(async db=>{idb=db;if(!db)return noStore();try{
+ const [saved,storedSignatures]=await Promise.all([
+  tx(['d'],s=>s.d.getAll(),'readonly'),
+  tx(['s'],s=>s.s.getAll(),'readonly')
+ ]);
+ docs=saved.concat(docs.filter(d=>!saved.some(s=>s.id===d.id)));
+ signatures=storedSignatures||[];
+ refreshSignaturePicker();
+ if(!$('home').hidden)renderHome();
+ }catch(e){noStore()}});
 })();
 </script>
 </body>

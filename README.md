@@ -31,7 +31,10 @@ La app se firma siempre con la misma llave (`app/dinoscan.p12`), así que cada A
 - PDF en **A4, Carta o tamaño de la foto**, con la hoja horizontal automática.
 - Por página: **girar**, **ver en grande**, subir, bajar y borrar.
 - **Descargar JPG** guarda todas las páginas de una vez.
+- **Editar página** permite agregar texto y firmas escaneadas, moverlas y cambiar su tamaño; las anotaciones se incluyen al descargar o compartir el PDF.
+- **Firmas reutilizables**: las imágenes escaneadas se procesan con fondo transparente y se guardan en la app.
+- **Importar PDF**: convierte las primeras 40 páginas del archivo en páginas editables dentro de DinoScan.
 
 ## Pendiente (requiere pruebas en un celular real)
-- OCR (texto buscable), firma, marca de agua, PDF con contraseña y copia de seguridad en la nube.
+- OCR (texto buscable), marca de agua, PDF con contraseña y copia de seguridad en la nube.
 - Probar en dispositivo físico: cámara en vivo, flash, selección múltiple, guardado y compartir.
