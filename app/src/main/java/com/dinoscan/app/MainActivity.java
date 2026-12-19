@@ -72,7 +72,7 @@ public class MainActivity extends Activity {
         webView.loadUrl("file:///android_asset/index.html");
     }
 
-    private void launchPicker(FileChooserParams params) {
+    private void launchPicker(WebChromeClient.FileChooserParams params) {
         Intent picker = new Intent(Intent.ACTION_GET_CONTENT);
         picker.addCategory(Intent.CATEGORY_OPENABLE);
         picker.setType("image/*");
