@@ -27,7 +27,7 @@ No incluye reconocimiento de texto (OCR), firma ni sincronización en la nube.
 ## Cómo crear el APK con GitHub
 
 1. Subí todos los archivos del proyecto a tu repositorio, incluida la carpeta `.github`.
-2. Abrí la pestaña **Actions** y entrá en **Crear APK**.
+2. Abrí la pestaña **Actions** y entrá en **Construir DinoScan APK**.
 3. Si no hay una ejecución, tocá **Run workflow**.
 4. Cuando termine con la marca verde, abrí la ejecución.
 5. En **Artifacts**, descargá **DinoScan-APK**.
@@ -61,7 +61,7 @@ Es una compilación de prueba. Para instalar una versión compilada más adelant
 | Problema | Qué hacer |
 |---|---|
 | La cámara no abre | Revisá **Ajustes > Apps > DinoScan > Permisos > Cámara** (los nombres pueden variar según el celular) y cerrá otras apps que la estén usando. |
-| No aparece **Crear APK** | Comprobá que exista el archivo `.github/workflows/apk.yml`. |
+| No aparece **Construir DinoScan APK** | Comprobá que exista el archivo `.github/workflows/android.yml`. |
 | La compilación termina con una cruz roja | Abrí la ejecución y revisá el paso que falló. |
 
 ## Estructura del proyecto
@@ -69,8 +69,10 @@ Es una compilación de prueba. Para instalar una versión compilada más adelant
 | Archivo | Para qué sirve |
 |---|---|
 | `app/src/main/assets/index.html` | Pantallas y funciones del escáner |
+| `app/src/main/assets/icon.png` | Imagen original del ícono |
 | `app/src/main/java/com/dinoscan/app/MainActivity.java` | Cámara, selección de imágenes y descargas |
 | `app/src/main/AndroidManifest.xml` | Permisos y configuración |
 | `app/src/main/res/drawable/icon.xml` | Ícono |
 | `app/build.gradle` | Versión y configuración de compilación |
-| `.github/workflows/apk.yml` | Creación del APK en GitHub |
+| `build.gradle` y `settings.gradle` | Configuración raíz de Gradle |
+| `.github/workflows/android.yml` | Creación del APK en GitHub |
