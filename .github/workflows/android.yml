@@ -1,127 +1,45 @@
-name: Crear APK DinoScan
-
+name: Construir DinoScan APK
 on:
-  push:
   workflow_dispatch:
+  push:
+    branches: [ main, master ]
+    paths:
+      - 'app/**'
+      - '*.gradle'
+      - 'gradle.properties'
+      - '.github/workflows/android.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dinoscan-apk-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  apk:
+  build:
     runs-on: ubuntu-latest
     steps:
       - name: Descargar repositorio
         uses: actions/checkout@v4
-
-      - name: Preparar archivos ZIP
-        shell: bash
-        run: |
-          mkdir -p dinoscan-zip
-          while IFS= read -r -d '' Z; do
-            echo "Descomprimiendo: $Z"
-            unzip -q -o "$Z" -d dinoscan-zip
-          done < <(find . -maxdepth 4 -type f -iname '*.zip' -not -path './.git/*' -print0)
-
-      - name: Detectar proyecto Android
-        id: p
-        shell: bash
-        run: |
-          D=""
-          while IFS= read -r -d '' S; do
-            C=$(dirname "$S")
-            if { [ -f "$C/app/build.gradle" ] || [ -f "$C/app/build.gradle.kts" ]; } && [ -d "$C/app/src/main" ]; then
-              M=$(find "$C/app/src/main" -type f \( -name "MainActivity.java" -o -name "MainActivity.kt" \) -print -quit)
-              if [ -n "$M" ]; then D="$C"; echo "Actividad encontrada: $M"; break; fi
-            fi
-          done < <(find . -type f \( -name "settings.gradle" -o -name "settings.gradle.kts" \) -not -path './.git/*' -print0)
-          if [ -z "$D" ]; then
-            echo "::error::No se encontró un proyecto Android completo con MainActivity.java o MainActivity.kt."
-            exit 1
-          fi
-          echo "Proyecto encontrado: $D"
-          echo "dir=$D" >> "$GITHUB_OUTPUT"
-
-      - name: Corregir referencia FileChooserParams
-        shell: bash
-        run: |
-          FILE="$(find "${{ steps.p.outputs.dir }}/app/src/main" -type f -name MainActivity.java -print -quit)"
-          if [ -z "$FILE" ]; then
-            echo "::error::No se encontró MainActivity.java para aplicar la corrección."
-            exit 1
-          fi
-          python3 - "$FILE" <<'PY'
-          import pathlib, sys
-          p = pathlib.Path(sys.argv[1])
-          s = p.read_text()
-          old = "private void launchPicker(FileChooserParams params)"
-          new = "private void launchPicker(WebChromeClient.FileChooserParams params)"
-          count = s.count(old)
-          if count != 1:
-              raise SystemExit(f"Se esperaba una coincidencia exacta de {old!r}; encontradas: {count}")
-          p.write_text(s.replace(old, new))
-          print("Corregido: WebChromeClient.FileChooserParams")
-          PY
-
-      - name: Inspeccionar base DinoScan para actualización premium
-        shell: bash
-        run: |
-          ROOT="${{ steps.p.outputs.dir }}"
-          echo "===== MAINACTIVITY ====="
-          sed -n '1,260p' "$(find "$ROOT/app/src/main" -type f -name MainActivity.java -print -quit)"
-          echo "===== APP GRADLE ====="
-          cat "$ROOT/app/build.gradle"
-          echo "===== MANIFEST ====="
-          cat "$ROOT/app/src/main/AndroidManifest.xml"
-          echo "===== HTML ====="
-          cat "$ROOT/app/src/main/assets/index.html"
-
-      - name: Instalar Java 17
+      - name: Configurar Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
-
-      - name: Aceptar licencias e instalar Android SDK
-        shell: bash
-        run: |
-          set -eu
-          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-          if [ ! -x "$SDKMANAGER" ]; then
-            SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager -print -quit)"
-          fi
-          if [ -z "$SDKMANAGER" ] || [ ! -x "$SDKMANAGER" ]; then
-            echo "::error::No se encontró sdkmanager."
-            exit 1
-          fi
-          # sdkmanager puede devolver código 1 después de aceptar todas las licencias
-          # del SDK Preview; capturamos esa salida y verificamos la aceptación explícitamente.
-          # GitHub Actions habilita pipefail por defecto. yes termina con SIGPIPE
-          # cuando sdkmanager deja de leer; desactivamos pipefail solo en esta tubería.
-          set +e
-          set +o pipefail
-          yes | "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --licenses 2>&1 | tee "$RUNNER_TEMP/sdk-licenses.log"
-          LICENSE_PIPE_STATUS=$?
-          set -o pipefail
-          set -e
-          if ! grep -q "All SDK package licenses accepted" "$RUNNER_TEMP/sdk-licenses.log"; then
-            echo "::error::No se pudieron aceptar las licencias del Android SDK (estado de tubería: $LICENSE_PIPE_STATUS)."
-            exit 1
-          fi
-          # Las licencias ya están aceptadas: instalar sin alimentar stdin con yes,
-          # evitando el Broken pipe y conservando el código real de sdkmanager.
-          "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --install "platform-tools" "platforms;android-35" "build-tools;35.0.0"
-          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
-
-      - name: Configurar Gradle
+      - name: Configurar Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.11.1'
-
-      - name: Compilar DinoScan
-        run: gradle :app:assembleDebug --no-daemon
-        working-directory: ${{ steps.p.outputs.dir }}
-
+          gradle-version: '8.9'
+      - name: Configurar Android SDK
+        uses: android-actions/setup-android@v3
+      - name: Instalar SDK 35
+        run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+      - name: Compilar APK
+        run: gradle --no-daemon assembleDebug
       - name: Publicar APK
         uses: actions/upload-artifact@v4
         with:
           name: DinoScan-APK
-          path: ${{ steps.p.outputs.dir }}/app/build/outputs/apk/debug/app-debug.apk
+          path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
