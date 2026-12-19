@@ -1,4 +1,4 @@
-# DinoScan Android (v2.0)
+# DinoScan Android (v2.1)
 
 Escáner de documentos para Android. Envuelve la interfaz web de DinoScan (`app/src/main/assets/index.html`) en una app nativa.
 
@@ -31,7 +31,8 @@ La app se firma siempre con la misma llave (`app/dinoscan.p12`), así que cada A
 - PDF en **A4, Carta o tamaño de la foto**, con la hoja horizontal automática.
 - Por página: **girar**, **ver en grande**, subir, bajar y borrar.
 - **Descargar JPG** guarda todas las páginas de una vez.
+- **Editar texto de un flyer**: sacá o elegí una foto, ajustá el recorte, reconocé el texto en el dispositivo y editá cada línea con controles de color, fondo y tamaño. Exportá el resultado como JPG o guardalo en Mis documentos.
 
 ## Pendiente (requiere pruebas en un celular real)
-- OCR (texto buscable), firma, marca de agua, PDF con contraseña y copia de seguridad en la nube.
+- OCR para buscar texto dentro de los documentos, firma, marca de agua, PDF con contraseña y copia de seguridad en la nube.
 - Probar en dispositivo físico: cámara en vivo, flash, selección múltiple, guardado y compartir.

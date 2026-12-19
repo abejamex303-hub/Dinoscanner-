@@ -12,7 +12,7 @@ android {
         targetSdk 35
         // Cada compilación de GitHub Actions sube el número, así el APK nuevo se instala sobre el anterior.
         versionCode Integer.parseInt(System.getenv('GITHUB_RUN_NUMBER') ?: '1')
-        versionName '2.0.0'
+        versionName '2.1.0'
     }
 
     compileOptions {
@@ -43,4 +43,5 @@ android {
 dependencies {
     implementation 'androidx.webkit:webkit:1.12.1'
     implementation 'androidx.core:core:1.13.1'
+    implementation 'com.google.mlkit:text-recognition:16.0.1'
 }

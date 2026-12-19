@@ -6,6 +6,8 @@ import android.content.ClipData;
 import android.content.ContentValues;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.media.MediaScannerConnection;
 import android.net.Uri;
 import android.os.Build;
@@ -28,10 +30,19 @@ import android.widget.Toast;
 import androidx.core.content.FileProvider;
 import androidx.webkit.WebViewAssetLoader;
 
+import com.google.mlkit.vision.common.InputImage;
+import com.google.mlkit.vision.text.Text;
+import com.google.mlkit.vision.text.TextRecognition;
+import com.google.mlkit.vision.text.TextRecognizer;
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions;
+
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
 
 public class MainActivity extends Activity {
     private static final String APP_HOST = "appassets.androidplatform.net";
@@ -70,6 +81,7 @@ public class MainActivity extends Activity {
         settings.setAllowContentAccess(true);
         settings.setMediaPlaybackRequiresUserGesture(true);
         webView.addJavascriptInterface(new AndroidSaver(), "AndroidSaver");
+        webView.addJavascriptInterface(new AndroidOcr(), "AndroidOcr");
 
         // La interfaz se sirve desde https://appassets.androidplatform.net (contexto seguro),
         // que es lo que exige Android para abrir la cámara en vivo con getUserMedia.
@@ -336,6 +348,59 @@ public class MainActivity extends Activity {
         }
     }
 
+    public class AndroidOcr {
+        @JavascriptInterface
+        public boolean recognize(String base64, String requestId) {
+            final Bitmap bitmap;
+            try {
+                byte[] bytes = Base64.decode(base64, Base64.DEFAULT);
+                bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+                if (bitmap == null) return false;
+            } catch (IllegalArgumentException e) {
+                return false;
+            }
+
+            final TextRecognizer recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);
+            recognizer.process(InputImage.fromBitmap(bitmap, 0))
+                    .addOnSuccessListener(result -> {
+                        JSONArray lines = new JSONArray();
+                        for (Text.TextBlock block : result.getTextBlocks()) {
+                            for (Text.Line line : block.getLines()) {
+                                android.graphics.Rect bounds = line.getBoundingBox();
+                                if (bounds == null || line.getText().trim().isEmpty()) continue;
+                                JSONObject item = new JSONObject();
+                                try {
+                                    item.put("text", line.getText());
+                                    item.put("x", bounds.left);
+                                    item.put("y", bounds.top);
+                                    item.put("w", bounds.width());
+                                    item.put("h", bounds.height());
+                                    lines.put(item);
+                                } catch (JSONException e) {
+                                    deliverOcrResult(requestId, "ERROR:" + e.getMessage());
+                                    return;
+                                }
+                            }
+                        }
+                        deliverOcrResult(requestId, lines.toString());
+                    })
+                    .addOnFailureListener(error -> deliverOcrResult(requestId, "ERROR:" + error.getMessage()))
+                    .addOnCompleteListener(task -> {
+                        recognizer.close();
+                        bitmap.recycle();
+                    });
+            return true;
+        }
+    }
+
+    private void deliverOcrResult(String requestId, String result) {
+        String callback = "window.onDinoOcr&&window.onDinoOcr("
+                + JSONObject.quote(requestId) + "," + JSONObject.quote(result) + ")";
+        runOnUiThread(() -> {
+            if (webView != null) webView.evaluateJavascript(callback, null);
+        });
+    }
+
     @Override
     public void onBackPressed() {
         if (webView == null) {
@@ -351,6 +416,7 @@ public class MainActivity extends Activity {
     protected void onDestroy() {
         if (webView != null) {
             webView.removeJavascriptInterface("AndroidSaver");
+            webView.removeJavascriptInterface("AndroidOcr");
             webView.destroy();
             webView = null;
         }
