@@ -17,6 +17,7 @@ El workflow **Construir DinoScan APK** compila automáticamente con GitHub Actio
 - Esta es una nueva base Android, no una recuperación del proyecto fuente original.
 - La cámara web en vivo usa `getUserMedia`; la captura nativa se ofrece como alternativa mediante el selector de archivos.
 - La persistencia de documentos de la interfaz usa IndexedDB dentro del WebView. Exportá los documentos importantes.
+- Android 10 (API 29) o superior es necesario para el guardado mediante MediaStore.
 - Aún requiere prueba en dispositivo físico, especialmente cámara, selección múltiple, guardado y compartir.
 
 
